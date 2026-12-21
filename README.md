@@ -1,93 +1,74 @@
-# 🦉 OVerifyX
+<h1 align="center">🦉 OVerifyX</h1>
+
+<p align="center"><b>Professional File Integrity Suite</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0c10?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Category-OForensics-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/License-Source_by_2027-red?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Part%20of-OwlSec%20Toolkit-7b5ea7?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Version-1.0-cyan?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-> **OVerifyX** — Professional File Integrity Suite
+<p align="center"><a href="https://owlsec.org"><b>owlsec.org</b></a></p>
 
 ---
 
 > ⚠️ **AUTHORISED USE ONLY** — Use only on systems you own or have explicit written permission to test. Unauthorised use is illegal.
 
----
-
 ## 📌 Overview
 
-
-OVerifyX is a file-integrity and verification tool that computes and compares cryptographic hashes to detect tampering. It supports multiple hash algorithms, baseline manifests and recursive directory verification, reporting added, removed and modified files. It is intended for authorized integrity monitoring and forensic validation.
+OVerifyX is a desktop file-integrity suite. It calculates cryptographic hashes of files with multiple algorithms, verifies them against a pasted or expected hash, and analyses files through entropy, a hex viewer and file comparison. It also runs batch folder scans, keeps a scan history and can monitor files for changes on a schedule.
 
 ---
 
 ## ✨ Features
 
-
-- Multi-algorithm hashing (SHA-256 and other hashlib digests) of files and directories
-- Baseline manifest creation and later verification against it
-- Recursive directory walking with added / removed / modified detection
-- Clear tamper reporting with per-file status
-- Structured export of verification results
-- Offline --self-test for safe verification
+- Multi-algorithm hashing (MD5, SHA-1, SHA-2 family and other hashlib digests) of any selected file
+- Integrity verification against a pasted hash, with automatic algorithm detection
+- Entropy analysis with a per-file rating
+- Batch folder scan with recursive mode and extension filters
+- Hex viewer for inspecting raw file bytes
+- File comparison of two files
+- File integrity monitor with a configurable interval
+- Scan history with filtering, plus an offline --self-test
 
 ---
 
 ## ⚙️ Requirements
 
-- **Linux**
-- **No Python installation needed** — runs as a standalone executable
+- **Linux** with a desktop session (GUI)
+- **Python 3.8+** with `tkinter` (on some distributions install the `python3-tk` package)
 
----
+## 📥 Install
+
+```bash
+git clone https://github.com/owlsecx/OVerifyX.git
+cd OVerifyX
+pip install .          # installs the `OVerifyX` command
+# or run it without installing:
+python3 -m overifyx
+```
 
 ## 🚀 Usage
 
-
 ```bash
-./OVerifyX
-./OVerifyX --self-test
-./OVerifyX --help
+OVerifyX
+OVerifyX --self-test
+OVerifyX --help
+
+# without installing:
+python3 -m overifyx --help
 ```
 
----
+## 🗂️ Project layout
+
+A Python package (`overifyx/`): `constants_meta`, `deps`, `engine`, `entry_point`, `gui`, `history`, `ui`.
 
 ## 📦 Part of OwlSec Toolkit
 
-This tool is part of the **OwlSec** suite — a collection of 275+ security and privacy tools.
-
-🔗 [owlsec.org](https://owlsec.org)
-
----
+275+ original security and privacy tools — [owlsec.org](https://owlsec.org).
 
 ## ©️ License
 
-© 2026 Owlsec LLC. All rights reserved — source will be published by 1 January 2027.
-
-*Tools are distributed as pre-built executables until their source is published, by 1 January 2027 at the latest.*
-
----
-
-## 🔍 Verification & Transparency
-
-This tool is a pre-built executable until its source is published. These files let you see exactly what is inside it,
-without the source:
-
-- [`SBOM.cdx.json`](SBOM.cdx.json) — CycloneDX inventory: SHA-256 of this
-  binary, bundled CPython version, and every bundled library with its exact
-  version and license. Feed it to Grype, Trivy or Dependency-Track to audit
-  our dependencies for CVEs yourself.
-- [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) — the full license text
-  of every third-party component, extracted from this binary.
-
-**No telemetry, no analytics, no licence check-in.** This tool does not phone
-home. Verify that claim yourself:
-
-```bash
-sudo strace -f -e trace=network ./OVerifyX --help   # watch every network call
-firejail --net=none ./OVerifyX --help               # deny the network entirely
-```
-
-Release signing, GPL compliance and vulnerability reporting:
-[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+© 2026 Khaled.s.Haddad / Owlsec LLC — [GNU GPL-3.0](LICENSE).

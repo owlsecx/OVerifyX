@@ -1,0 +1,14 @@
+#!/usr/bin/env xdg-open
+
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OVerifyX
+GenericName=File Integrity Suite
+Comment=File integrity checker: MD5/SHA/BLAKE2b, batch scan, entropy and tamper detection
+Exec=/usr/bin/OVerifyX
+Icon=/usr/share/icons/Owl.png
+Terminal=false
+Categories=OForensics;
+Keywords=OVerifyX;owlsec;hash;integrity;forensics;
+StartupNotify=true

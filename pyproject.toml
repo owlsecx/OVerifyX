@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "overifyx"
+version = "1.0"
+description = "Desktop file-integrity suite — multi-algorithm hashing and verification, entropy analysis, batch folder scans, hex viewer, file comparison, scheduled integrity monitoring and scan history"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "GPL-3.0" }
+authors = [{ name = "khaled.s.haddad" }]
+keywords = ['verifyx', 'security', 'owlsec']
+classifiers = [
+    "Environment :: X11 Applications",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+
+[project.urls]
+Homepage = "https://owlsec.org"
+
+[project.scripts]
+OVerifyX = "overifyx.entry_point:main"
+
+[tool.setuptools]
+packages = ["overifyx"]
