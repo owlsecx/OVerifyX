@@ -16,6 +16,10 @@ def load_persistent_history() -> List[Dict]:
     return []
 
 def save_persistent_history(records: List[Dict]):
+    # Persistent history is opt-in. Explicit clearing remains available.
+    import os
+    if records and os.environ.get("OVERIFYX_SAVE_HISTORY") != "1":
+        return
     try:
         with open(HISTORY_FILE, "w") as f:
             json.dump(records[-500:], f, indent=2)
