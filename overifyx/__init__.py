@@ -4,11 +4,11 @@
 #  Category  : OForensics / File Analysis
 #  Purpose   : Cryptographic hash calculation & verification,
 #              multi-algorithm, batch mode, deep file analysis,
-#              tamper detection, digital signatures, entropy analysis,
+#              tamper detection, entropy analysis,
 #              hex viewer, file comparison, scheduled monitoring
 #  Developer : khaled.s.haddad
 #  Website   : owlsec.org
-#  Version   : v1.0
+#  Version   : 2.0.0
 #  Year      : 2026
 # ╚══════════════════════════════════════════════════════════════════════════╝
 

@@ -1,8 +1,9 @@
 
 
-from .deps import Dict, List, Optional, csv, datetime, filedialog, json, messagebox, os, platform, queue, re, scrolledtext, sys, threading, time, tk, ttk
+from .deps import Dict, List, Optional, csv, datetime, filedialog, io, json, messagebox, os, platform, queue, re, scrolledtext, sys, threading, time, tk, ttk
 from .constants_meta import ALGORITHMS, ASCII_OWL, DEV, SITE, TOOL_NAME, VERSION, YEAR
-from .engine import compare_files, compute_all_hashes, compute_entropy, compute_hash, detect_algo, detect_file_type, file_meta, human_size, read_hex_dump
+from .engine import batch_files, clean_ref, compare_files, compute_all_hashes, compute_entropy, compute_hash, detect_algo, detect_file_type, file_meta, human_size, judge, read_hex_dump
+from .report import all_hashes, history_page
 from .history import load_persistent_history, save_persistent_history
 from .ui import BG, BL, BORDER, CY, DM, FONT_BOLD, FONT_HEX, FONT_LABEL, FONT_MID, FONT_MONO_S, FONT_MONO_XS, FONT_SMALL, FONT_TITLE, GR, LG, MG, OR, RD, ROW_BAD, ROW_BLUE, ROW_OK, SB, WH, YL
 
@@ -20,6 +21,7 @@ class OVerifyXGUI(tk.Tk):
 
         self._eq             = queue.Queue()
         self._history        = load_persistent_history()
+        self._hist_rec: Dict[str, Dict] = {}      # tree row -> its record
         self._current_file: Optional[str]   = None
         self._compare_file_a: Optional[str] = None
         self._compare_file_b: Optional[str] = None
@@ -83,7 +85,11 @@ class OVerifyXGUI(tk.Tk):
             canvas.itemconfig(inner_win, width=e.width)
         inner.bind("<Configure>", _on_frame_configure)
         canvas.bind("<Configure>", _on_canvas_configure)
-        canvas.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(-1*(e.delta//120), "units"))
+        def _wheel(step):
+            sb_frame.bind_all("<Button-%d>" % (4 if step < 0 else 5), lambda e: canvas.yview_scroll(step, "units")
+                              if str(e.widget).startswith(str(sb_frame)) else None)
+        _wheel(-2)                                       # the wheel is button 4 and 5 on Linux
+        _wheel(2)
 
         # ── File Selection ──
         self._sec(inner, "FILE SELECTION")
@@ -179,7 +185,7 @@ class OVerifyXGUI(tk.Tk):
         self._meta_labels: Dict[str, tk.Label] = {}
         meta_fields = [
             ("name","Name"), ("size","Size"), ("ext","Extension"),
-            ("mime","MIME"), ("modified","Modified"), ("created","Created"),
+            ("mime","MIME"), ("modified","Modified"), ("created","Inode chg."),
             ("permissions","Perms"), ("type","Magic Type"),
         ]
         for key, label in meta_fields:
@@ -695,10 +701,10 @@ class OVerifyXGUI(tk.Tk):
             return
         algo = detect_algo(ref)
         if algo:
-            self._lbl_algo_detect.config(text=f"✔  Detected: {algo}", fg=GR)
+            self._lbl_algo_detect.config(text=f"✔  Can be: {', '.join(algo)}", fg=GR)
         else:
             self._lbl_algo_detect.config(
-                text=f"Length {len(ref)} chars — not recognized", fg=OR)
+                text=f"{len(clean_ref(ref))} characters — not the form of a known hash", fg=OR)
 
     # ─── PASTE / COPY ─────────────────────────────────────────────────────────
     def _paste_ref(self, entry):
@@ -768,7 +774,7 @@ class OVerifyXGUI(tk.Tk):
 
         def _ent():
             ent = compute_entropy(path)
-            self._eq.put({"type": "entropy", "value": ent})
+            self._eq.put({"type": "entropy", "value": ent, "path": path})
 
         threading.Thread(target=_ent, daemon=True).start()
         self._set_status(f"Loaded:  {meta.get('name','?')}", CY)
@@ -776,7 +782,8 @@ class OVerifyXGUI(tk.Tk):
     def _browse_folder(self):
         folder = filedialog.askdirectory(title="Select Folder for Batch Scan")
         if folder:
-            threading.Thread(target=self._batch_scan, args=(folder,), daemon=True).start()
+            threading.Thread(target=self._batch_scan, daemon=True, args=(
+                folder, self._batch_algo.get(), self._batch_recursive_var.get(), self._batch_ext_filter.get())).start()
 
     # ─── CALCULATE ────────────────────────────────────────────────────────────
     def _on_calculate(self):
@@ -803,10 +810,14 @@ class OVerifyXGUI(tk.Tk):
         self._integrity_text.delete("1.0", "end")
         self._integrity_text.config(state="disabled")
 
+        # the reference decides which algorithms have to be computed as well
+        ref = self._ref_var.get().strip()
+        selected += [a for a in detect_algo(ref) if a not in selected]
+
         start = time.monotonic()
         threading.Thread(
             target=self._calculate_worker,
-            args=(self._current_file, selected, start),
+            args=(self._current_file, selected, start, ref),
             daemon=True).start()
 
     def _on_stop(self):
@@ -814,7 +825,7 @@ class OVerifyXGUI(tk.Tk):
         self._set_status("Stopping…", YL)
         self._btn_stop.config(state="disabled")
 
-    def _calculate_worker(self, filepath: str, algos: List[str], start: float):
+    def _calculate_worker(self, filepath: str, algos: List[str], start: float, ref: str = ""):
         hashes: Dict[str, str] = {}
         n = len(algos)
 
@@ -838,50 +849,41 @@ class OVerifyXGUI(tk.Tk):
             "type":     "all_done",
             "filepath": filepath,
             "hashes":   hashes,
-            "ref":      self._ref_var.get().strip(),
+            "ref":      ref,
             "elapsed":  elapsed,
+            "stopped":  self._stop_event.is_set(),
         })
 
     # ─── BATCH SCAN ───────────────────────────────────────────────────────────
-    def _batch_scan(self, folder: str):
-        algo      = self._batch_algo.get()
-        recursive = self._batch_recursive_var.get()
-        ext_str   = self._batch_ext_filter.get().strip()
-        exts      = {e.lower().strip() for e in ext_str.split() if e} if ext_str else None
-
+    def _batch_scan(self, folder: str, algo: str, recursive: bool, ext_str: str):
         self._eq.put({"type": "batch_log",
                       "msg": f"Scanning  {folder}  [{algo}]  recursive={recursive}", "tag": "head"})
-        count = ok_count = err_count = 0
-
-        walker = os.walk(folder) if recursive else [(folder, [], os.listdir(folder))]
-        for root, dirs, files in walker:
-            for fname in files:
-                if exts and os.path.splitext(fname)[1].lower() not in exts:
-                    continue
-                path = os.path.join(root, fname)
-                h    = compute_hash(path, algo)
-                meta = file_meta(path)
-                size = human_size(meta.get("size", 0))
-                rel  = os.path.relpath(path, folder)
-                if h:
-                    self._eq.put({"type": "batch_log",
-                                  "msg": f"{rel:<50}  {size:<10}  {h}", "tag": "ok"})
-                    ok_count += 1
-                    self._history.append({
-                        "ts":      datetime.now().isoformat(),
-                        "file":    fname,
-                        "path":    path,
-                        "size":    meta.get("size", 0),
-                        "algo":    algo,
-                        "sha256":  h if algo == "SHA256" else "",
-                        "hash":    h,
-                        "verdict": "batch",
-                    })
-                else:
-                    self._eq.put({"type": "batch_log",
-                                  "msg": f"{rel}  — ERROR", "tag": "err"})
-                    err_count += 1
-                count += 1
+        files, problems = batch_files(folder, recursive, ext_str)
+        ok_count = 0
+        for path in files:
+            h    = compute_hash(path, algo)
+            size = file_meta(path).get("size", 0)
+            rel  = os.path.relpath(path, folder)
+            if not h:
+                problems.append(f"{rel}: cannot be read")
+                continue
+            self._eq.put({"type": "batch_log",
+                          "msg": f"{rel:<50}  {human_size(size):<10}  {h}", "tag": "ok"})
+            ok_count += 1
+            self._history.append({
+                "ts":      datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "file":    os.path.basename(path),
+                "path":    path,
+                "size":    size,
+                "algo":    algo,
+                "sha256":  h if algo == "SHA256" else "",
+                "hash":    h,
+                "hashes":  {algo: h},
+                "verdict": "batch",
+            })
+        for p in problems:
+            self._eq.put({"type": "batch_log", "msg": f"ERROR  {p}", "tag": "err"})
+        count, err_count = ok_count + len(problems), len(problems)
 
         self._eq.put({"type": "batch_log",
                       "msg": f"─── Done ─── {count} files  |  {ok_count} OK  |  {err_count} errors",
@@ -944,7 +946,7 @@ class OVerifyXGUI(tk.Tk):
         if not path:
             return
         try:
-            interval = int(self._monitor_interval.get())
+            interval = max(1, int(self._monitor_interval.get()))
         except ValueError:
             interval = 30
         if path in self._monitor_jobs:
@@ -971,11 +973,8 @@ class OVerifyXGUI(tk.Tk):
         self._write_monitor_log(f"Monitoring: {fname}  baseline SHA256: {baseline[:16]}…", "ok")
 
         def _monitor_worker(job=job):
-            while not job["stop"].is_set():
-                time.sleep(job["interval"])
-                if job["stop"].is_set():
-                    break
-                h = compute_hash(job["path"], "SHA256")
+            while not job["stop"].wait(job["interval"]):
+                h = compute_hash(job["path"], "SHA256") or "missing or not readable"
                 ts = datetime.now().strftime("%H:%M:%S")
                 if h == job["baseline"]:
                     self._eq.put({"type": "monitor_ok",
@@ -986,6 +985,7 @@ class OVerifyXGUI(tk.Tk):
                                   "path": job["path"], "ts": ts,
                                   "old": job["baseline"], "new": h,
                                   "changes": job["changes"]})
+                    job["baseline"] = h
 
         threading.Thread(target=_monitor_worker, daemon=True).start()
 
@@ -1030,11 +1030,16 @@ class OVerifyXGUI(tk.Tk):
                     self._btn_calc.config(state="normal")
                     self._btn_stop.config(state="disabled")
                     elapsed = ev.get("elapsed", 0)
+                    if ev.get("stopped"):
+                        self._set_status("Stopped — nothing was verified.", YL)
+                        self._verdict_lbl.config(text="Stopped before the end — nothing was verified.", fg=YL)
+                        continue
                     self._set_status(f"Complete in {elapsed:.2f}s", GR)
                     self._on_all_done(ev["filepath"], ev["hashes"], ev["ref"])
 
                 elif et == "entropy":
-                    self._update_entropy_display(ev["value"])
+                    if ev["path"] == self._current_file:    # not of a file chosen before
+                        self._update_entropy_display(ev["value"])
 
                 elif et == "batch_log":
                     self._write_batch(ev["msg"], ev.get("tag", ""))
@@ -1061,7 +1066,6 @@ class OVerifyXGUI(tk.Tk):
                     path = ev["path"]
                     job  = self._monitor_jobs.get(path)
                     if job:
-                        job["baseline"] = ev["new"]
                         self._mon_tree.item(job["tree_id"],
                             values=(os.path.basename(path), job["interval"],
                                     ev["ts"], "⚠ CHANGED", ev["changes"]),
@@ -1069,17 +1073,18 @@ class OVerifyXGUI(tk.Tk):
                     self._write_monitor_log(
                         f"⚠ CHANGED  {os.path.basename(path)}", "err")
                     self._write_monitor_log(
-                        f"  Was: {ev['old'][:32]}…", "dim")
+                        f"  Was: {ev['old'][:32]}", "dim")
                     self._write_monitor_log(
-                        f"  Now: {ev['new'][:32]}…", "dim")
-                    messagebox.showwarning(
-                        "OVerifyX Monitor",
+                        f"  Now: {ev['new'][:32]}", "dim")
+                    self.after_idle(                 # the other events must not wait for the answer
+                        messagebox.showwarning, "OVerifyX Monitor",
                         f"FILE CHANGED DETECTED!\n\n{os.path.basename(path)}\n\n"
                         f"New SHA256:\n{ev['new']}")
 
         except queue.Empty:
             pass
-        self.after(50, self._poll)
+        finally:                                     # one bad event must not stop the window
+            self.after(50, self._poll)
 
     def _on_all_done(self, filepath: str, hashes: Dict[str, str], ref: str):
         self._integrity_text.config(state="normal")
@@ -1088,44 +1093,30 @@ class OVerifyXGUI(tk.Tk):
 
         verdict = "noref"
         if ref:
-            algo = detect_algo(ref)
-            # also try all algos if auto-detect fails
-            matched_algo = None
-            if algo and algo in hashes:
-                matched_algo = algo
-            else:
-                for a, h in hashes.items():
-                    if h.lower() == ref.lower():
-                        matched_algo = a
-                        break
-
-            if matched_algo:
-                calculated = hashes[matched_algo]
-                if calculated.lower() == ref.lower():
-                    self._write_integrity(
-                        f"✓  MATCH  [{matched_algo}]  File integrity verified.", "ok")
-                    self._write_integrity(
-                        f"   Hash  : {calculated}", "match_detail")
-                    self._verdict_lbl.config(text="✓  INTEGRITY VERIFIED", fg=GR)
-                    self._hash_cards[matched_algo]["frame"].config(highlightbackground=GR)
-                    verdict = "match"
-                    self._set_status("MATCH — integrity verified.", GR)
-                else:
-                    self._write_integrity(
-                        f"✗  MISMATCH  [{matched_algo}]  File has been altered or is corrupt!", "err")
-                    self._write_integrity(f"   Expected : {ref}", "dim")
-                    self._write_integrity(f"   Got      : {calculated}", "dim")
-                    self._verdict_lbl.config(
-                        text="✗  INTEGRITY MISMATCH — FILE TAMPERED!", fg=RD)
-                    self._hash_cards[matched_algo]["frame"].config(highlightbackground=RD)
-                    verdict = "mismatch"
-                    self._set_status("MISMATCH — file may be tampered!", RD)
+            verdict, algo = judge(hashes, ref)
+            if verdict == "match":
+                self._write_integrity(f"✓  MATCH  [{algo}]  File integrity verified.", "ok")
+                self._write_integrity(f"   Hash  : {hashes[algo]}", "match_detail")
+                self._verdict_lbl.config(text="✓  INTEGRITY VERIFIED", fg=GR)
+                self._hash_cards[algo]["frame"].config(highlightbackground=GR)
+                self._set_status("MATCH — integrity verified.", GR)
+            elif verdict == "mismatch":
+                self._write_integrity(f"✗  MISMATCH  [{algo}]  The file is not the one the hash was made of.", "err")
+                self._write_integrity(f"   Expected : {clean_ref(ref)}", "dim")
+                for name in algo.split(" / "):
+                    self._write_integrity(f"   {name:<9}: {hashes[name]}", "dim")
+                    self._hash_cards[name]["frame"].config(highlightbackground=RD)
+                self._verdict_lbl.config(text="✗  INTEGRITY MISMATCH", fg=RD)
+                self._set_status("MISMATCH — the file is changed or damaged.", RD)
+            elif verdict == "error":
+                self._write_integrity("The file could not be read — nothing was verified.", "err")
+                self._verdict_lbl.config(text="File could not be read — nothing was verified.", fg=RD)
             else:
                 self._write_integrity(
-                    f"Reference hash length {len(ref)} chars — algorithm not detected.\n"
-                    f"Supported: MD5(32) SHA1(40) SHA224(56) SHA256(64) SHA384(96) SHA512(128) CRC32(8)",
-                    "warn")
-                verdict = "noref"
+                    f"The reference ({len(clean_ref(ref))} characters) has not the form of a known hash.\n"
+                    "Supported: CRC32 (8 digits), MD5 (32), SHA1 (40), SHA224 (56), SHA384 (96),\n"
+                    "SHA256 / SHA3-256 / BLAKE2s (64), SHA512 / SHA3-512 / BLAKE2b (128)", "warn")
+                self._verdict_lbl.config(text="Reference not recognised — nothing was verified.", fg=YL)
         else:
             self._write_integrity("No reference hash provided — hashes calculated only.", "dim")
             self._verdict_lbl.config(
@@ -1140,16 +1131,16 @@ class OVerifyXGUI(tk.Tk):
             "path":    filepath,
             "size":    meta.get("size", 0),
             "algo":    ", ".join(hashes.keys()),
-            "sha256":  hashes.get("SHA256", ""),
+            "sha256":  hashes.get("SHA256", "").replace("ERROR", ""),
             "hashes":  hashes,
             "ref":     ref,
             "verdict": verdict,
         }
         self._history.append(record)
-        save_persistent_history(self._history)
+        self._store_history()
 
-        self._hist_tree.insert(
-            "", "end",
+        iid = self._hist_tree.insert(
+            "", 0,
             values=(
                 ts,
                 meta.get("name", "?"),
@@ -1160,6 +1151,12 @@ class OVerifyXGUI(tk.Tk):
             ),
             tags=({"match": "match", "mismatch": "mismatch"}.get(verdict, "noref"),)
         )
+        self._hist_rec[iid] = record
+
+    def _store_history(self):
+        problem = save_persistent_history(self._history)
+        if problem:
+            self._set_status(f"History not saved: {problem}", RD)
 
     def _update_entropy_display(self, ent: Optional[float]):
         if ent is None:
@@ -1193,7 +1190,9 @@ class OVerifyXGUI(tk.Tk):
             self._compare_result.config(state="disabled")
 
         _w("=" * 70, "dim")
-        if r["identical"]:
+        if r["error"]:
+            _w("A file could not be read — nothing was compared", "err")
+        elif r["identical"]:
             _w("✓  FILES ARE IDENTICAL", "ok")
         else:
             _w("✗  FILES ARE DIFFERENT", "err")
@@ -1212,66 +1211,45 @@ class OVerifyXGUI(tk.Tk):
         _w(f"Hash match : {'✔ Yes' if r['identical'] else '✗ No'}",
            "ok" if r["identical"] else "err")
 
-        if not r["identical"] and r["sha256_a"] != "ERROR" and r["sha256_b"] != "ERROR":
-            # Highlight first differing character position
-            diff_pos = next((i for i, (a, b) in enumerate(zip(r["sha256_a"], r["sha256_b"])) if a != b), None)
-            if diff_pos is not None:
-                _w(f"\nFirst hash difference at position: {diff_pos}", "warn")
-
         self._set_status(
-            "Files IDENTICAL" if r["identical"] else "Files DIFFERENT",
+            "Files not readable" if r["error"] else "Files IDENTICAL" if r["identical"] else "Files DIFFERENT",
             GR if r["identical"] else RD
         )
 
     # ─── HISTORY ──────────────────────────────────────────────────────────────
     def _populate_history_tree(self):
+        self._show_records(self._history)
+
+    def _show_records(self, records: List[Dict]):
         for iid in self._hist_tree.get_children():
             self._hist_tree.delete(iid)
-        for r in reversed(self._history[-200:]):
+        self._hist_rec.clear()
+        for r in reversed(records[-500:]):
             verdict = r.get("verdict", "noref")
-            h_prev  = r.get("sha256") or r.get("hash", "")
-            self._hist_tree.insert(
+            iid = self._hist_tree.insert(
                 "", "end",
                 values=(
                     r.get("ts", "")[:19],
                     r.get("file", "?"),
                     human_size(r.get("size", 0)),
                     r.get("algo", "?")[:20],
-                    h_prev[:48],
+                    (r.get("sha256") or r.get("hash", ""))[:48],
                     verdict.upper()
                 ),
                 tags=({"match": "match", "mismatch": "mismatch",
                        "batch": "batch"}.get(verdict, "noref"),)
             )
+            self._hist_rec[iid] = r
 
     def _filter_history(self):
         q = self._hist_filter.get().strip().lower()
-        for iid in self._hist_tree.get_children():
-            self._hist_tree.delete(iid)
-        filtered = [r for r in self._history
-                    if q in r.get("file","").lower() or
-                       q in r.get("path","").lower() or
-                       q in r.get("verdict","").lower() or
-                       q in r.get("sha256","").lower()]
-        for r in reversed(filtered[-200:]):
-            verdict = r.get("verdict", "noref")
-            self._hist_tree.insert(
-                "", "end",
-                values=(
-                    r.get("ts","")[:19],
-                    r.get("file","?"),
-                    human_size(r.get("size", 0)),
-                    r.get("algo","?")[:20],
-                    (r.get("sha256") or r.get("hash",""))[:48],
-                    verdict.upper()
-                ),
-                tags=({"match":"match","mismatch":"mismatch",
-                       "batch":"batch"}.get(verdict,"noref"),)
-            )
+        self._show_records([r for r in self._history
+                            if any(q in str(r.get(k, "")).lower() for k in ("file", "path", "verdict", "sha256", "hash", "ref"))])
 
     def _sort_history(self, col: str):
         reverse = self._hist_sort_reverse.get(col, False)
-        items   = [(self._hist_tree.set(k, col), k) for k in self._hist_tree.get_children()]
+        items   = [(self._hist_rec.get(k, {}).get("size", 0) if col == "size" else self._hist_tree.set(k, col), k)
+                   for k in self._hist_tree.get_children()]
         items.sort(reverse=reverse)
         for idx, (_, iid) in enumerate(items):
             self._hist_tree.move(iid, "", idx)
@@ -1293,27 +1271,26 @@ class OVerifyXGUI(tk.Tk):
                 padx=12, pady=6)
             txt.pack(fill="both", expand=True)
             # Find matching record
-            ts_val = vals[0]
-            for r in self._history:
-                if r.get("ts","")[:19] == ts_val and r.get("file","?") == vals[1]:
-                    for k, v in r.items():
-                        if k != "hashes":
-                            txt.insert("end", f"{k:<12}: {v}\n")
-                    if "hashes" in r:
-                        txt.insert("end", "\nHashes:\n")
-                        for algo, h in r["hashes"].items():
-                            txt.insert("end", f"  {algo:<12}: {h}\n")
-                    break
+            r = self._hist_rec.get(sel[0], {})
+            for k, v in r.items():
+                if k != "hashes":
+                    txt.insert("end", f"{k:<12}: {v}\n")
+            if "hashes" in r:
+                txt.insert("end", "\nHashes:\n")
+                for algo, h in r["hashes"].items():
+                    txt.insert("end", f"  {algo:<12}: {h}\n")
 
     def _copy_selected_sha256(self):
         sel = self._hist_tree.selection()
         if not sel:
             return
-        vals = self._hist_tree.item(sel[0], "values")
-        if vals and len(vals) >= 5:
-            self.clipboard_clear()
-            self.clipboard_append(vals[4])
-            self._set_status("Copied SHA256 from history.", CY)
+        value = self._hist_rec.get(sel[0], {}).get("sha256", "")
+        if not value:
+            self._set_status("This record has no SHA256.", OR)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(value)
+        self._set_status("Copied SHA256 from history.", CY)
 
     # ─── EXPORT ───────────────────────────────────────────────────────────────
     def _export_json(self):
@@ -1328,8 +1305,16 @@ class OVerifyXGUI(tk.Tk):
             return
         out = {"tool": TOOL_NAME, "version": VERSION, "dev": DEV, "site": SITE,
                "exported": datetime.now().isoformat(), "records": self._history}
-        with open(fn, "w") as f:
-            json.dump(out, f, indent=2)
+        self._write(fn, json.dumps(out, indent=2))
+
+    def _write(self, fn: str, text: str):
+        try:
+            with open(fn, "w", encoding="utf-8", errors="backslashreplace", newline="") as f:
+                f.write(text)
+        except OSError as e:
+            self._set_status(f"Not saved: {e.strerror or e}", RD)
+            messagebox.showerror(TOOL_NAME, f"Not saved: {e}")
+            return
         self._set_status(f"Exported → {fn}", GR)
 
     def _export_csv(self):
@@ -1342,15 +1327,14 @@ class OVerifyXGUI(tk.Tk):
             initialfile=f"overifyx_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv")
         if not fn:
             return
-        with open(fn, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["Timestamp", "File", "Path", "Size", "Algorithm",
-                        "SHA256", "Reference", "Verdict"])
-            for r in self._history:
-                w.writerow([r.get("ts",""), r.get("file",""), r.get("path",""),
-                             r.get("size",""), r.get("algo",""),
-                             r.get("sha256",""), r.get("ref",""), r.get("verdict","")])
-        self._set_status(f"Exported → {fn}", GR)
+        out = io.StringIO()
+        w = csv.writer(out)
+        w.writerow(["Timestamp", "File", "Path", "Size", "Algorithm", "Hash", "Reference", "Verdict"])
+        for r in self._history:
+            for algo, h in all_hashes(r):
+                w.writerow([r.get("ts", ""), r.get("file", ""), r.get("path", ""), r.get("size", ""), algo, h,
+                            r.get("ref", ""), r.get("verdict", "")])
+        self._write(fn, out.getvalue())
 
     def _export_txt(self):
         if not self._history:
@@ -1362,15 +1346,12 @@ class OVerifyXGUI(tk.Tk):
             initialfile=f"overifyx_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt")
         if not fn:
             return
-        with open(fn, "w", encoding="utf-8") as f:
-            f.write(f"{TOOL_NAME} {VERSION}  —  {DEV}  ·  {SITE}\n")
-            f.write("=" * 70 + "\n\n")
-            for r in self._history:
-                f.write(f"[{r.get('ts','')}]  {r.get('file','')}\n")
-                for algo, h in r.get("hashes", {}).items():
-                    f.write(f"  {algo:<12}: {h}\n")
-                f.write(f"  Verdict   : {r.get('verdict','').upper()}\n\n")
-        self._set_status(f"Exported → {fn}", GR)
+        lines = [f"{TOOL_NAME} {VERSION}  —  {DEV}  ·  {SITE}", "=" * 70, ""]
+        for r in self._history:
+            lines.append(f"[{r.get('ts', '')}]  {r.get('path') or r.get('file', '')}")
+            lines += [f"  {algo:<12}: {h}" for algo, h in all_hashes(r)]
+            lines += [f"  Verdict   : {r.get('verdict', '').upper()}", ""]
+        self._write(fn, "\n".join(lines) + "\n")
 
     def _export_html(self):
         if not self._history:
@@ -1382,33 +1363,7 @@ class OVerifyXGUI(tk.Tk):
             initialfile=f"overifyx_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html")
         if not fn:
             return
-        rows = ""
-        for r in self._history:
-            verdict = r.get("verdict","noref")
-            color   = {"match":"#0d2117","mismatch":"#1c0d0d"}.get(verdict,"#161b22")
-            rows += (f'<tr style="background:{color}">'
-                     f'<td>{r.get("ts","")}</td>'
-                     f'<td>{r.get("file","")}</td>'
-                     f'<td>{human_size(r.get("size",0))}</td>'
-                     f'<td style="font-family:monospace;font-size:11px">{r.get("sha256","")}</td>'
-                     f'<td><b>{verdict.upper()}</b></td>'
-                     f'</tr>\n')
-        html = f"""<!DOCTYPE html>
-<html><head><meta charset="UTF-8">
-<title>{TOOL_NAME} Report</title>
-<style>
-body{{background:#0d1117;color:#e6edf3;font-family:Consolas,monospace;padding:24px}}
-h1{{color:#39c5cf}} table{{width:100%;border-collapse:collapse}}
-th{{background:#161b22;color:#e3b341;padding:8px;text-align:left}}
-td{{padding:6px 8px;border-bottom:1px solid #30363d;font-size:12px}}
-</style></head><body>
-<h1>{TOOL_NAME} {VERSION}</h1>
-<p>{DEV} · {SITE} · Generated: {datetime.now().isoformat()}</p>
-<table><tr><th>Timestamp</th><th>File</th><th>Size</th><th>SHA256</th><th>Verdict</th></tr>
-{rows}</table></body></html>"""
-        with open(fn, "w", encoding="utf-8") as f:
-            f.write(html)
-        self._set_status(f"Exported → {fn}", GR)
+        self._write(fn, history_page(self._history))
 
     def _export_batch_txt(self):
         content = self._batch_log.get("1.0", "end")
@@ -1421,16 +1376,12 @@ td{{padding:6px 8px;border-bottom:1px solid #30363d;font-size:12px}}
             initialfile=f"batch_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt")
         if not fn:
             return
-        with open(fn, "w", encoding="utf-8") as f:
-            f.write(f"{TOOL_NAME} {VERSION} — Batch Scan Results\n")
-            f.write("=" * 70 + "\n\n")
-            # Strip ANSI-like sequences
-            f.write(re.sub(r'\x1b\[[0-9;]*m', '', content))
-        self._set_status(f"Exported → {fn}", GR)
+        self._write(fn, f"{TOOL_NAME} {VERSION} — Batch Scan Results\n" + "=" * 70 + "\n\n" + content)
 
     def _clear_history(self):
         self._history.clear()
-        save_persistent_history(self._history)
+        self._hist_rec.clear()
+        self._store_history()
         for item in self._hist_tree.get_children():
             self._hist_tree.delete(item)
         self._set_status("History cleared.", DM)

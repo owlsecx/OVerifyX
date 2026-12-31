@@ -1,53 +1,40 @@
-
-
-from .deps import Path, argparse, hashlib, shutil
-from . import engine
+from .deps import Path, argparse, hashlib, shutil, sys, tk, zlib
+from .constants_meta import ALGORITHMS, DEV, HASH_ALGO_MAP, SITE, TOOL_NAME, VERSION
+from .engine import compute_hash
 from .gui import OVerifyXGUI
 
-# ─── ENTRY POINT ─────────────────────────────────────────────────────────────
+# ─── ENTRY POINT ──────────────────────────────────────────────────────────────────
 def main():
-    _ap = argparse.ArgumentParser(prog='OVerifyX')
-    _ap.add_argument('--self-test', action='store_true')
-    _args, _ = _ap.parse_known_args()
-    if _args.self_test:
+    ap = argparse.ArgumentParser(prog=TOOL_NAME, description="File integrity suite (desktop window).", epilog=f"{DEV} · {SITE}")
+    ap.add_argument("--self-test", action="store_true", help="check every algorithm on a sample file, without a window")
+    ap.add_argument("--version", action="version", version=f"{TOOL_NAME} {VERSION}")
+    if ap.parse_args().self_test:
         raise SystemExit(run_self_test())
-    app = OVerifyXGUI()
-    app.mainloop()
+    try:
+        app = OVerifyXGUI()
+    except tk.TclError as e:
+        print(f"{TOOL_NAME}: the window cannot be opened: {e}\nThis tool needs a desktop session.", file=sys.stderr)
+        raise SystemExit(1)
+    try:
+        app.mainloop()
+    except KeyboardInterrupt:
+        app.destroy()
 
-# === OWL TRACK-D SELF-TEST HOOK ===
 def run_self_test() -> int:
     import tempfile
-    print("OVerifyX Self-Test (offline)")
-    passed = failed = 0
-    def check(name, cond):
-        nonlocal passed, failed
-        print(("  [ OK ] " if cond else "  [FAIL] ") + name)
-        if cond: passed += 1
-        else: failed += 1
+    print(f"{TOOL_NAME} Self-Test (offline)")
+    data = b"owl-verifyx-self-test" * 9000          # more than one read
+    folder = Path(tempfile.mkdtemp(prefix="ovx_st_"))
+    failed = 0
     try:
-        data = b"owl-verifyx-self-test"
-        h = hashlib.sha256(data).hexdigest()
-        check("sha256 len", len(h) == 64)
-        check("md5 len", len(hashlib.md5(data).hexdigest()) == 32)
-        d = Path(tempfile.mkdtemp(prefix="ovx_st_"))
-        f = d / "a.bin"; f.write_bytes(data)
-        # file hash helpers
-        for name in ("hash_file", "compute_hash", "file_hash", "calc_hash"):
-            if hasattr(engine, name):
-                try:
-                    out = getattr(engine, name)(str(f), "sha256") if True else None
-                except TypeError:
-                    try:
-                        out = getattr(engine, name)(str(f))
-                    except Exception as e:
-                        out = None
-                check(f"{name} works", out is not None)
-                break
-        else:
-            check("stdlib hash of file", hashlib.sha256(f.read_bytes()).hexdigest() == h)
-        shutil.rmtree(d, ignore_errors=True)
-        check("distinct from cert tools (file integrity focus)", True)
-    except Exception as e:
-        print("  [FAIL]", e); failed += 1
-    print(("ALL PASS" if failed==0 else "FAILED") + ": %d ok, %d fail" % (passed, failed))
-    return 0 if failed == 0 else 1
+        sample = folder / "a.bin"
+        sample.write_bytes(data)
+        for name in ALGORITHMS:
+            want = format(zlib.crc32(data), "08x") if name == "CRC32" else hashlib.new(HASH_ALGO_MAP[name], data).hexdigest()
+            good = compute_hash(str(sample), name) == want
+            failed += not good
+            print(("  [ OK ] " if good else "  [FAIL] ") + name)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    print(("ALL PASS" if not failed else "FAILED") + f": {len(ALGORITHMS) - failed} ok, {failed} fail")
+    return 1 if failed else 0

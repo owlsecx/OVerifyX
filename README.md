@@ -3,14 +3,18 @@
 <p align="center"><b>Professional File Integrity Suite</b></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OForensics"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3.8+"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python-3.8%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-<p align="center"><a href="https://owlsec.org"><b>owlsec.org</b></a></p>
+<p align="center">
+  <a href="https://github.com/owlsecx/OVerifyX/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
+  <a href="https://owlsec.org"><b>owlsec.org</b></a>
+</p>
 
 ---
 
@@ -24,14 +28,14 @@ OVerifyX is a desktop file-integrity suite. It calculates cryptographic hashes o
 
 ## ✨ Features
 
-- Multi-algorithm hashing (MD5, SHA-1, SHA-2 family and other hashlib digests) of any selected file
-- Integrity verification against a pasted hash, with automatic algorithm detection
+- Multi-algorithm hashing (MD5, SHA-1, SHA-2, SHA-3, BLAKE2, CRC32) of any selected file
+- Integrity verification against a pasted hash; every algorithm the hash can come from is tried
 - Entropy analysis with a per-file rating
 - Batch folder scan with recursive mode and extension filters
 - Hex viewer for inspecting raw file bytes
 - File comparison of two files
 - File integrity monitor with a configurable interval
-- Scan history with filtering, plus an offline --self-test
+- Scan history with filtering, exported as JSON, CSV, TXT or a self-contained HTML page, plus an offline --self-test
 
 ---
 
@@ -54,7 +58,8 @@ python3 -m overifyx
 
 ```bash
 OVerifyX
-OVerifyX --self-test
+OVerifyX --self-test       # every algorithm on a sample file, no window needed
+OVerifyX --version
 OVerifyX --help
 
 # without installing:
@@ -63,20 +68,28 @@ python3 -m overifyx --help
 
 ## 🗂️ Project layout
 
-A Python package (`overifyx/`): `constants_meta`, `deps`, `engine`, `entry_point`, `gui`, `history`, `ui`.
+A Python package (`overifyx/`): `constants_meta`, `deps`, `engine`, `entry_point`, `gui`, `history`, `htmlkit`, `report`, `ui`.
+
+---
 
 ## 🤝 Feedback and security
 
 Report suspected vulnerabilities privately to **team@owlsec.org**. See the [security policy](https://github.com/owlsecx/owl-os/blob/main/SECURITY.md).
 
-For non-security bugs and suggestions, [open an issue](https://github.com/owlsecx/OVerifyX/issues).
+For non-security bugs and suggestions, [open an issue](https://github.com/owlsecx/OVerifyX/issues). Pull requests are welcome.
 
-See [TRUST.md](https://github.com/owlsecx/owl-os/blob/main/TRUST.md) for release verification and licensing information.
+---
 
 ## 📦 Part of OwlSec Toolkit
 
 This tool is part of the [OwlSec collection](https://github.com/owlsecx/owl-os#tools) of 313 open-source tools. [Owl OS 1.0 Security Core](https://owlsec.org) includes 275+ original tools and 100+ industry-standard tools.
 
+🔗 [owlsec.org](https://owlsec.org)
+
+---
+
 ## ©️ License
 
-© 2026 Khaled.s.Haddad / Owlsec LLC — [GNU General Public License v3.0 only](LICENSE) (SPDX: `GPL-3.0-only`).
+© 2026 Khaled.s.Haddad / Owlsec LLC
+
+Released under the [GNU General Public License v3.0 only](LICENSE) (SPDX: `GPL-3.0-only`).

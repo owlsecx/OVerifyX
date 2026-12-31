@@ -4,7 +4,7 @@ from .deps import List, Tuple
 
 # ─── METADATA ────────────────────────────────────────────────────────────────
 TOOL_NAME = "OVerifyX"
-VERSION   = "v1.0"
+VERSION   = "2.0.0"
 DEV       = "khaled.s.haddad"
 SITE      = "owlsec.org"
 YEAR      = "2026"
@@ -12,15 +12,15 @@ YEAR      = "2026"
 ALGORITHMS = ["MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512",
               "SHA3-256", "SHA3-512", "BLAKE2b", "BLAKE2s", "CRC32"]
 
+# a hash of this many digits can come from any of these
 ALGO_LENGTHS = {
-    32:  "MD5",
-    40:  "SHA1",
-    56:  "SHA224",
-    64:  "SHA256",
-    96:  "SHA384",
-    128: "SHA512",
-    64:  "SHA3-256",   # same len as SHA256 — prefer SHA256 on ambiguity
-    128: "SHA3-512",
+    8:   ["CRC32"],
+    32:  ["MD5"],
+    40:  ["SHA1"],
+    56:  ["SHA224"],
+    64:  ["SHA256", "SHA3-256", "BLAKE2s"],
+    96:  ["SHA384"],
+    128: ["SHA512", "SHA3-512", "BLAKE2b"],
 }
 
 HASH_ALGO_MAP = {
@@ -60,7 +60,7 @@ MAGIC_SIGNATURES: List[Tuple[bytes, int, str]] = [
     (b"OggS",                   0,  "OGG Audio"),
     (b"fLaC",                   0,  "FLAC Audio"),
     (b"ID3",                    0,  "MP3 Audio"),
-    (b"\x00\x00\x00\x18ftyp",   4,  "MP4 / MOV Video"),
+    (b"ftyp",                   4,  "MP4 / MOV Video"),
     (b"\x1aE\xdf\xa3",          0,  "MKV / WebM Video"),
     (b"SQLite format 3",         0,  "SQLite Database"),
     (b"-----BEGIN",             0,  "PEM Certificate / Key"),
