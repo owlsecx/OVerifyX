@@ -15,8 +15,16 @@
 # ╚══════════════════════════════════════════════════════════════════════════╝
 
 import argparse
-import tkinter as tk
-from tkinter import ttk, scrolledtext, filedialog, messagebox, font as tkfont
+try:
+    import tkinter as tk
+    from tkinter import ttk, scrolledtext, filedialog, messagebox, font as tkfont
+except ImportError:
+    tk = None
+    ttk = None
+    scrolledtext = None
+    filedialog = None
+    messagebox = None
+    tkfont = None
 import hashlib
 import os
 import sys

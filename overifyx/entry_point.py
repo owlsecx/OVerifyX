@@ -1,8 +1,6 @@
 from .deps import Path, argparse, hashlib, shutil, sys, tk, zlib
 from .constants_meta import ALGORITHMS, DEV, HASH_ALGO_MAP, SITE, TOOL_NAME, VERSION
 from .engine import compute_hash
-from .gui import OVerifyXGUI
-
 # ─── ENTRY POINT ──────────────────────────────────────────────────────────────────
 def main():
     ap = argparse.ArgumentParser(prog=TOOL_NAME, description="File integrity suite (desktop window).", epilog=f"{DEV} · {SITE}")
@@ -11,8 +9,13 @@ def main():
     if ap.parse_args().self_test:
         raise SystemExit(run_self_test())
     try:
+        import tkinter
+        from .gui import OVerifyXGUI
+    except ImportError as e:
+        raise SystemExit(f'OVerifyX: cannot open the window, tkinter/X11 libraries are required ({e})')
+    try:
         app = OVerifyXGUI()
-    except tk.TclError as e:
+    except tkinter.TclError as e:
         print(f"{TOOL_NAME}: the window cannot be opened: {e}\nThis tool needs a desktop session.", file=sys.stderr)
         raise SystemExit(1)
     try:
